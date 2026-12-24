@@ -18,6 +18,24 @@
     { type: 'fb_chance', message0: '有 %1 %% 的機率', args0: [{ type: 'field_number', name: 'P', value: 50, min: 0, max: 100 }], output: 'Boolean', colour: 290 },
   ]);
 
+  // 放錯事件底下的行動積木：變灰並說明原因
+  for (const [type, hats, message] of [
+    ['fb_hold_action', ['fb_when_holding'], '持球行動只能放在「當我持球時」底下，放在這裡不會有作用。'],
+    ['fb_off_action', ['fb_when_mate', 'fb_when_other'], '跑位行動只能放在「當隊友持球時」或「當對手持球時」底下，放在這裡不會有作用。'],
+  ]) {
+    Blockly.Blocks[type].onchange = function () {
+      if (!this.workspace || this.workspace.isFlyout || this.workspace.isDragging()) return;
+      const root = this.getRootBlock().type;
+      // 「自由發揮」兩邊都能用
+      const wrong = root.startsWith('fb_when') && !hats.includes(root) && this.getFieldValue('ACT') !== 'auto';
+      if (this.hasDisabledReason('wrong_hat') !== wrong) {
+        Blockly.Events.disable();
+        try { this.setDisabledReason(wrong, 'wrong_hat'); } finally { Blockly.Events.enable(); }
+      }
+      this.setWarningText(wrong ? message : null);
+    };
+  }
+
   const block = (type, extra) => Object.assign({ kind: 'block', type }, extra);
   const number = n => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
   const toolbox = { kind: 'categoryToolbox', contents: [

@@ -3,20 +3,21 @@
   'use strict';
   const S = root.Sim;
   const CW = 1140, CH = 600, TOP = 105, PH = 455, FAR = .74, C = 1 / FAR - 1;
+  const K = 1000 / S.W;          // 場地縮放到畫面寬度
   const COLORS = [['#2f7bf6', '#1b4fa8'], ['#ef4b4b', '#a82323']];
 
   const scaleAt = y => 1 / (1 + C * (1 - y / S.H));
 
   // 場地座標 (x, y, 高度 z) → 畫面座標
   function project(x, y, z) {
-    const s = scaleAt(y);
-    return { x: CW / 2 + (x - S.W / 2) * s, y: TOP + (s - FAR) / (1 - FAR) * PH - (z || 0) * s, s };
+    const s = scaleAt(y) * K;
+    return { x: CW / 2 + (x - S.W / 2) * s, y: TOP + (s / K - FAR) / (1 - FAR) * PH - (z || 0) * s, s };
   }
 
   // 畫面座標 → 地面座標（拖曳球員用）
   function unproject(sx, sy) {
     const s = FAR + (sy - TOP) / PH * (1 - FAR);
-    return { x: (sx - CW / 2) / s + S.W / 2, y: S.H * (1 - (1 / s - 1) / C) };
+    return { x: (sx - CW / 2) / (s * K) + S.W / 2, y: S.H * (1 - (1 / s - 1) / C) };
   }
 
   function path(ctx, pts, close) {
@@ -133,6 +134,7 @@
     items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
     for (const p of scene.players) {
       const q = project(p.x, p.y);
+      if (scene.marks && scene.marks.includes(p)) tag(ctx, q.x, q.y + 18, '🎮 操控中', p.team ? 'rgba(200,40,40,.95)' : 'rgba(30,110,230,.95)');
       if (scene.names) tag(ctx, q.x, q.y + 18, S.ROLES[p.role], 'rgba(0,0,0,.55)');
       if (scene.labels && p.label) tag(ctx, q.x, q.y - 76 * q.s, p.label, p.team ? 'rgba(150,30,30,.8)' : 'rgba(20,70,160,.85)');
     }

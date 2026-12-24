@@ -38,7 +38,7 @@ async function exchange(a, b) {
 
   const keys = Object.keys(B.TEMPLATES), presets = Object.keys(S.PRESETS);
   for (let i = 0; i < 6; i++) {
-    const a = N.makePayload(tactics(presets[i % 4], keys[i % keys.length]), 60);
+    const a = N.makePayload(tactics(presets[i % 4], keys[i % keys.length]), 60, null);
     const b = N.makePayload(tactics(presets[(i + 1) % 4], keys[(i + 2) % keys.length]), 240);
     const { started, errors } = await exchange(a, b);
     assert.deepStrictEqual(errors, []);
@@ -49,21 +49,46 @@ async function exchange(a, b) {
     assert.deepStrictEqual(m.stats, n.stats);
   }
 
+  // 手動對戰：雙方按鍵經由延遲、不定速的網路交換，結果仍要一致
+  for (let round = 0; round < 4; round++) {
+    const controls = [['auto', null], [null, 3], [4, 'auto'], [0, 2]][round];
+    const opts = () => ({ seed: 99 + round, duration: 60, controls, home: tactics('diamond', 'empty'), away: tactics('box', 'striker') });
+    const wires = [[], []], sides = [0, 1].map(side => ({
+      match: new S.Match(opts()),
+      lock: new N.Lockstep({ side, manual: controls.map(c => c !== null), id: 'ABC123', send: m => wires[1 - side].push(m) }),
+      rand: S.mulberry32(side + round * 10),
+    }));
+    let guard = 0;
+    while ((!sides[0].match.over || !sides[1].match.over) && guard++ < 1e6) {
+      for (let i = 0; i < 2; i++) {
+        const me = sides[i];
+        if (Math.random() < .3) while (wires[i].length) me.lock.receive(wires[i].shift());
+        if (!me.match.over) me.lock.step(me.match, () => ({
+          x: Math.floor(me.rand() * 21) - 10, y: Math.floor(me.rand() * 21) - 10, a: me.rand() < .2, b: me.rand() < .2 }));
+      }
+    }
+    assert(sides[0].match.over && sides[1].match.over, '手動對戰卡住');
+    assert.deepStrictEqual(sides[0].match.events, sides[1].match.events);
+    assert.deepStrictEqual(sides[0].match.stats, sides[1].match.stats);
+  }
+
   // 模擬核心不可使用各瀏覽器可能不同的函式
   const banned = ['sin', 'cos', 'atan', 'atan2', 'exp', 'hypot', 'pow', 'log', 'random'];
   const saved = banned.map(k => Math[k]);
   banned.forEach(k => { Math[k] = () => { throw new Error('使用了 Math.' + k); }; });
-  const m = new S.Match({ seed: 5, home: tactics('balanced', 'empty'), away: tactics('attack', 'empty') });
+  const m = new S.Match({ seed: 5, home: tactics('diamond', 'empty'), away: tactics('attack', 'empty') });
   m.runToEnd();
   banned.forEach((k, i) => { Math[k] = saved[i]; });
 
   // 惡意或壞掉的資料要被擋下
-  const good = () => N.makePayload(tactics('balanced', 'striker'), 120);
+  const good = () => N.makePayload(tactics('diamond', 'striker'), 120);
   const bad = [
+    d => { d.control = 7; },
+    d => { d.control = 'x'; },
     d => { d.tactics.players[1].u = 5; },
     d => { d.tactics.players[1].role = 'constructor'; },
     d => { d.tactics.players[0].role = d.tactics.players[1].role = 'GK'; },
-    d => { d.tactics.players.push(d.tactics.players[0]); },
+    d => { d.tactics.players.push(d.tactics.players[1]); },
     d => { d.tactics.press = 9; },
     d => { d.duration = 1e9; },
     d => { d.version = 0; },

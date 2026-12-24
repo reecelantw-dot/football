@@ -36,3 +36,7 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 #coder .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 10px; }
 #tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 #blockly { flex: 1; min-height: 0; color: #000; }
+#pad { display: flex; justify-content: space-between; align-items: center; gap: 12px; max-width: 700px; margin: 8px auto; user-select: none; -webkit-user-select: none; }
+#stick { position: relative; width: 130px; height: 130px; border-radius: 50%; background: #192a42; border: 2px solid #3b5277; touch-action: none; }
+#stick i { position: absolute; left: 38px; top: 38px; width: 50px; height: 50px; border-radius: 50%; background: #2f7bf6; pointer-events: none; }
+#pad button { width: 96px; height: 96px; border-radius: 50%; margin: 0 4px; touch-action: none; }

@@ -1,9 +1,9 @@
 (function () {
   'use strict';
-  const { Sim: S, Brain, Render, Coder, Net, PeerLink } = window;
+  const { Sim: S, Brain, Render, Coder, Net, PeerLink, Input } = window;
   const $ = id => document.getElementById(id);
   const canvas = $('pitch'), ctx = canvas.getContext('2d');
-  const KEY = 'football3v3';
+  const KEY = 'football5v5';
   const copy = o => JSON.parse(JSON.stringify(o));
 
   const POLICIES = [
@@ -15,20 +15,29 @@
 
   // ---- 存檔 ----
   function fresh() {
-    const t = S.makeTactics('balanced');
-    const templates = ['empty', 'empty', 'empty'];
-    t.players.forEach((p, i) => { p.code = copy(Brain.TEMPLATES[templates[i]].state); });
-    return { tactics: t, preset: 'balanced', level: 'normal', duration: '120' };
+    const t = S.makeTactics('diamond');
+    t.players.forEach(p => { p.code = copy(Brain.TEMPLATES.empty.state); });
+    return { tactics: t, preset: 'diamond', level: 'normal', duration: '120', control: 'none' };
   }
   let data = fresh();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved && saved.tactics && saved.tactics.players.length === 3) data = saved;
+    if (saved && saved.tactics && saved.tactics.players.length === S.TEAM) data = saved;
+    else {
+      // 沿用舊版三人制的球隊方針與積木
+      const old = JSON.parse(localStorage.getItem('football3v3'));
+      if (old) {
+        for (const k of ['mentality', 'press', 'passing', 'shooting']) data.tactics[k] = old.tactics[k];
+        old.tactics.players.forEach((p, i) => { data.tactics.players[i].code = p.code; });
+      }
+    }
   } catch (e) { /* 存檔壞掉或無法使用儲存空間時用預設值 */ }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 忽略 */ } };
 
   let seed = (Math.random() * 1e9) | 0;
   let opponent, match = null, speed = 1, drag = null, shown = 0;
+  let lockstep = null;   // 連線手動對戰時，雙方要同步按鍵
+  const myControl = () => data.control === 'none' ? null : data.control === 'auto' ? 'auto' : +data.control;
 
   // 連線對戰狀態；null 代表單機對 AI
   let online = null;
@@ -78,21 +87,29 @@
     buildSquad();
   }
 
+  function buildControl() {
+    const sel = $('control');
+    sel.replaceChildren(new Option('不手動（全部 AI）', 'none'), new Option('自動切換到最靠近球的人', 'auto'),
+      ...data.tactics.players.map((p, i) => new Option(`操控 ${i + 1} 號 ${S.ROLES[p.role]}`, i)));
+    sel.value = data.control;
+    sel.onchange = () => { data.control = sel.value; persist(); };
+  }
+
   function buildSquad() {
+    buildControl();
     $('squad').replaceChildren(...data.tactics.players.map((p, i) => {
       const sel = document.createElement('select');
-      for (const k in S.ROLES) sel.add(new Option(S.ROLES[k], k));
+      // 1 號固定是門將
+      for (const k in S.ROLES) if ((k === 'GK') === (i === 0)) sel.add(new Option(S.ROLES[k], k));
       sel.value = p.role;
       sel.onchange = () => {
-        // 最多只能有一位門將
-        if (sel.value === 'GK') data.tactics.players.forEach(o => { if (o !== p && o.role === 'GK') o.role = 'DF'; });
         p.role = sel.value;
         data.preset = $('preset').value = 'custom';
         buildSquad(); persist();
       };
       const l = document.createElement('label');
       const rules = Brain.compile(p.code) ? '🧩 自訂邏輯' : '預設 AI';
-      sel.disabled = locked();
+      sel.disabled = locked() || i === 0;
       l.append(`${i + 1} 號（${rules}）`, sel);
       return l;
     }));
@@ -108,7 +125,7 @@
     const m = toCanvas(e);
     drag = null;
     let best = 45;
-    data.tactics.players.forEach(p => {
+    data.tactics.players.forEach((p, i) => {
       const at = spot(mySide(), p.u, p.v), q = Render.project(at.x, at.y);
       const d = Math.hypot(q.x - m.x, q.y - 22 - m.y);
       if (d < best) { best = d; drag = { p, dx: q.x - m.x, dy: q.y - m.y }; }
@@ -169,7 +186,8 @@
     if (online) return ready();
     const home = copy(data.tactics);
     home.players.forEach(p => { p.program = Brain.compile(p.code); });
-    play({ home, away: opponent, level: data.level, duration: +data.duration, seed: (Math.random() * 1e9) | 0 });
+    play({ home, away: opponent, level: data.level, duration: +data.duration, seed: (Math.random() * 1e9) | 0,
+      controls: [myControl(), null] });
   }
 
   function play(options) {
@@ -182,11 +200,25 @@
     $('setup').hidden = true;
     $('match').hidden = $('board').hidden = false;
     setSpeed(1);
+    const manual = match.controls[mySide()] !== null;
+    // 連線手動對戰要即時同步，不能暫停、加速或跳過
+    document.querySelectorAll('[data-speed], #skip').forEach(e => { e.disabled = !!lockstep; });
+    $('pad').hidden = $('controlHint').hidden = !manual;
+    $('controlHint').textContent = '移動：WASD 或方向鍵　射門／搶球：J 或空白鍵　傳球／換人：K（射門時按上或下可選角度）';
+    Input.enable(manual);
     window.scrollTo(0, 0);
+    if (manual) $('pad').scrollIntoView({ block: 'nearest' });
+  }
+
+  function stopMatch() {
+    if (lockstep && !match.over && online) online.link.send({ type: 'quit', id: lockstep.id });
+    lockstep = null;
+    Input.enable(false);
+    match = null;
   }
 
   function back() {
-    match = null;
+    stopMatch();
     if (!online) reroll();
     $('setup').hidden = false;
     $('match').hidden = $('board').hidden = true;
@@ -203,11 +235,12 @@
     $('link').hidden = $('copyLink').hidden = !(on && online.link.host && !online.connected && online.room);
     $('level').disabled = $('reroll').disabled = on;
     $('duration').disabled = lock || (on && !online.link.host);
+    $('control').disabled = lock;
     $('preset').disabled = $('openCode').disabled = lock;
     document.querySelectorAll('#policies select, #squad select').forEach(e => { e.disabled = lock; });
     $('start').disabled = on && (!online.connected || lock);
     $('start').textContent = !on ? '開場！' : lock ? '已準備，等待對手…' : '準備好了！';
-    $('setupHint').textContent = !on ? '在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。'
+    $('setupHint').textContent = !on ? '在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。門將固定是 1 號。'
       : `拖曳你的${side ? '紅色球員（你在右側，往左進攻）' : '藍色球員（你在左側，往右進攻）'}。雙方都按「準備好了」才會互相看到。比賽長度由房主決定。`;
     $('blueName').textContent = on ? `藍隊（${side ? '對手' : '你'}）` : '藍隊（你）';
     $('redName').textContent = on ? `紅隊（${side ? '你' : '對手'}）` : '紅隊（AI）';
@@ -219,7 +252,7 @@
 
   function ready() {
     let payload;
-    try { payload = Net.makePayload(data.tactics, +data.duration); }
+    try { payload = Net.makePayload(data.tactics, +data.duration, myControl()); }
     catch (e) { $('netStatus').textContent = '⚠️ ' + e.message; return; }
     if (match) back();
     online.waiting = true;
@@ -248,6 +281,7 @@
       },
       onOpen: () => { if (current()) { state.connected = true; refresh(); } },
       onData: msg => { if (current()) state.session.receive(msg); },
+      // （按鍵訊息由 Session 檢查後交給 onLive）
       onClose: reason => {
         if (!current()) return;
         endOnline();
@@ -263,10 +297,16 @@
         $('rematchNote') && ($('rematchNote').textContent = '對手已準備好下一場！');
         refresh();
       },
+      onLive: msg => { if (current() && lockstep) lockstep.receive(msg); },
       onStart: (options, code) => {
         if (!current()) return;
         state.waiting = state.peerReady = false;
         refresh();
+        if (match) stopMatch();
+        const manual = options.controls.map(c => c !== null);
+        if (manual[0] || manual[1]) {
+          lockstep = new Net.Lockstep({ side: mySide(), manual, id: code, send: state.link.send });
+        }
         play(options);
         $('netStatus').textContent = `✅ 已連線　比賽編號 ${code}（雙方應該相同）`;
       },
@@ -280,6 +320,12 @@
     if (!online) return;
     online.link.leave();
     online = null;
+    // 對手離線：剩下的比賽由 AI 接手對方的球員
+    if (lockstep) {
+      match.controls[1 - (lockstep.side)] = null;
+      lockstep = null;
+      document.querySelectorAll('[data-speed], #skip').forEach(e => { e.disabled = false; });
+    }
     history.replaceState(null, '', location.pathname);
     $('netStatus').textContent = '';
     if (!match) reroll();
@@ -330,18 +376,33 @@
   }
 
   document.querySelectorAll('[data-speed]').forEach(b => { b.onclick = () => setSpeed(+b.dataset.speed); });
-  $('skip').onclick = () => { match.runToEnd(); };
+  $('skip').onclick = () => { match.controls = [null, null]; match.runToEnd(); };
   $('start').onclick = start;
   $('back').onclick = back;
 
   // ---- 主迴圈 ----
   let last = performance.now(), acc = 0, spin = 0;
+  let stalled = 0;
+  function advance() {
+    if (lockstep) return lockstep.step(match, Input.sample);
+    const side = mySide(), inputs = [null, null];
+    if (match.controls[side] !== null) inputs[side] = Input.sample();
+    match.step(inputs);
+    return true;
+  }
+
   function frame(now) {
     const dt = Math.min(.1, (now - last) / 1000);
     last = now;
     if (match) {
       acc += dt * speed;
-      while (acc >= S.DT) { match.step(); acc -= S.DT; }
+      let waiting = false;
+      while (acc >= S.DT && !match.over) {
+        if (!advance()) { waiting = true; acc = 0; break; }
+        acc -= S.DT;
+      }
+      if (match.over) acc = 0;
+      stalled = waiting ? stalled + dt : 0;
       updateHud();
       const b = match.ball, v = Math.hypot(b.vx, b.vy);
       spin += v * dt * speed / 40;
@@ -349,7 +410,8 @@
         players: match.players, ball: b, owner: b.owner, clock: match.time, spin,
         z: b.owner ? 0 : Math.max(0, v - 420) / 6,  // 大力射門時球稍微離地（僅視覺效果）
         labels: $('labels').checked,
-        banner: match.over ? '全場結束' : match.flash,
+        marks: match.active.filter((p, i) => p && i === mySide() && !match.over),
+        banner: match.over ? '全場結束' : stalled > .7 ? '等待對手…' : match.flash,
       });
     } else {
       Render.draw(ctx, { players: figures(), ball: { x: S.W / 2, y: S.H / 2 }, z: 0, spin: 0, clock: 0, names: true });

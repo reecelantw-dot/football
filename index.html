@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>三對三戰術足球</title>
+  <title>五人制戰術足球</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>⚽ 三對三戰術足球</h1>
-    <p>佈陣、寫行動邏輯，開場後全部交給 AI。</p>
+    <h1>⚽ 五人制戰術足球</h1>
+    <p>佈陣、寫行動邏輯，看 AI 踢，或親自下場操控一人。</p>
   </header>
 
   <main>
@@ -42,6 +42,7 @@
           <label>比賽長度
             <select id="duration"><option value="60">1 分鐘</option><option value="120" selected>2 分鐘</option><option value="240">4 分鐘</option></select>
           </label>
+          <label>手動控制 <select id="control"></select></label>
           <button id="reroll">換一個對手</button>
         </div>
         <div class="card">
@@ -58,6 +59,13 @@
     </section>
 
     <section id="match" hidden>
+      <div id="pad" hidden>
+        <div id="stick" aria-label="移動搖桿"><i></i></div>
+        <div>
+          <button id="btnB">傳球／換人</button>
+          <button id="btnA">射門／搶球</button>
+        </div>
+      </div>
       <div class="controls">
         <button data-speed="0">暫停</button>
         <button data-speed="1" class="on">1×</button>
@@ -67,6 +75,7 @@
         <label><input type="checkbox" id="labels" checked> 顯示球員正在執行的積木</label>
         <button id="back">回到佈陣</button>
       </div>
+      <p class="hint" id="controlHint" hidden></p>
       <div id="result" hidden></div>
       <ul id="log"></ul>
     </section>
@@ -92,6 +101,7 @@
   <script src="js/net.js"></script>
   <script src="js/peer.js"></script>
   <script src="js/coder.js"></script>
+  <script src="js/input.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 
   const Brain = typeof module !== 'undefined' ? require('./brain.js') : root.Brain;
 
-  const W = 1000, H = 640, GOAL = 190;
+  const W = 1150, H = 720, GOAL = 250;
   const PR = 15, BR = 8;                 // 球員、足球半徑
   const BOX_D = 130, BOX_H = 320;        // 禁區深度與高度
   const DT = 1 / 60;
@@ -12,11 +12,13 @@
   const ROLES = { GK: '門將', DF: '後衛', MF: '中場', FW: '前鋒' };
 
   // 站位以「進攻方向」表示：u = 0 自家球門、1 對方球門；v = 0..1 橫向
+  // 五人制；1 號固定是門將
+  const TEAM = 5;
   const PRESETS = {
-    balanced: { name: '1-1 均衡', players: [['GK', .05, .5], ['DF', .28, .34], ['FW', .66, .64]] },
-    attack:   { name: '壓上進攻',   players: [['GK', .06, .5], ['MF', .44, .3], ['FW', .68, .66]] },
-    defend:   { name: '穩守反擊',   players: [['GK', .05, .5], ['DF', .22, .36], ['MF', .46, .66]] },
-    allout:   { name: '全員出擊', players: [['DF', .24, .5], ['MF', .48, .2], ['FW', .66, .72]] },
+    diamond: { name: '1-2-1 菱形', players: [['GK', .05, .5], ['DF', .24, .5], ['MF', .45, .2], ['MF', .45, .8], ['FW', .68, .5]] },
+    box:     { name: '2-1-1 方陣', players: [['GK', .05, .5], ['DF', .24, .3], ['DF', .24, .7], ['MF', .47, .5], ['FW', .68, .5]] },
+    attack:  { name: '壓上進攻',   players: [['GK', .06, .5], ['DF', .3, .5], ['MF', .5, .22], ['FW', .68, .36], ['FW', .66, .74]] },
+    defend:  { name: '穩守反擊',   players: [['GK', .05, .5], ['DF', .22, .28], ['DF', .22, .72], ['MF', .44, .5], ['FW', .66, .4]] },
   };
 
   const LEVELS = {
@@ -36,8 +38,7 @@
   }
 
   function aiTactics(level, rand) {
-    const keys = level === 'easy' ? ['balanced', 'attack', 'defend', 'allout']
-      : level === 'normal' ? ['balanced', 'attack', 'defend'] : ['balanced', 'balanced', 'attack'];
+    const keys = level === 'hard' ? ['diamond', 'diamond', 'box'] : Object.keys(PRESETS);
     const key = keys[Math.floor(rand() * keys.length)];
     const pick = () => Math.floor(rand() * 3);
     const t = makeTactics(key, {
@@ -84,6 +85,7 @@
     if (x < 0) a = PI - a;
     return y < 0 ? -a : a;
   }
+  const SPREAD = 0.0009;
   const DRAG = 0.9859331;   // 約等於 exp(-0.85 / 60)
 
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -127,6 +129,10 @@
       this.flash = null;
       this.lastTouch = null;
       this.pass = null;
+      // 手動控制：null（全 AI）、'auto'（自動切換）或球員索引 0-4
+      this.controls = (opts.controls || [null, null]).slice();
+      this.active = [null, null];
+      this.inputs = [null, null];
       this.kickoff(0);
     }
 
@@ -149,8 +155,10 @@
       this.pass = null;
     }
 
-    step() {
+    // inputs: [藍隊, 紅隊]，每個是 { x, y: -10..10, a, b: 這一幀是否按下 } 或 null
+    step(inputs) {
       if (this.over) return;
+      this.inputs = inputs || [null, null];
       if (this.pause > 0) {
         this.pause -= DT;
         if (this.pause <= 0 && this.next) { const f = this.next; this.next = null; this.flash = null; f(); }
@@ -169,12 +177,70 @@
         this.log('全場結束 ' + this.score.join(' : '), 'whistle');
         return;
       }
+      this.pickActive(0); this.pickActive(1);
       const chasers = [this.chasers(0), this.chasers(1)];
       // 每幀隨機決定先後順序，避免固定讓某一隊先行動而佔便宜
       const order = this.rand() < .5 ? this.players : this.players.slice().reverse();
       for (const p of order) this.updatePlayer(p, chasers[p.team]);
       this.separate();
       this.updateBall();
+    }
+
+    pickActive(team) {
+      const c = this.controls[team];
+      const mates = this.players.filter(p => p.team === team);
+      if (c === null) { this.active[team] = null; return; }
+      if (c !== 'auto') { this.active[team] = mates[c]; return; }
+      const b = this.ball, cur = this.active[team];
+      // 門將持球由 AI 處理，避免玩家沒注意時球一直停在禁區
+      if (b.owner && b.owner.team === team && b.owner.role !== 'GK') { this.active[team] = b.owner; return; }
+      if (this.pass && this.pass.to.team === team && !b.owner) { this.active[team] = this.pass.to; return; }
+      const near = mates.filter(p => p.role !== 'GK').sort((m, n) => dist(m, b) - dist(n, b));
+      const input = this.inputs[team];
+      if (input && input.b) this.active[team] = near[0] === cur ? near[1] : near[0];   // 手動換人
+      else if (!cur || cur.role === 'GK' || dist(cur, b) > dist(near[0], b) + 130) this.active[team] = near[0];
+    }
+
+    // 手動球員的按鍵動作；回傳移動目標
+    control(p) {
+      const b = this.ball;
+      const input = this.inputs[p.team] || { x: 0, y: 0 };
+      const x = (input.x || 0) / 10, y = (input.y || 0) / 10;
+      const len = hypot(x, y);
+      p.order = null; p.label = '';
+      if (b.owner === p) {
+        p.hold += DT;
+        if (input.a) {
+          const aim = y ? { x: toWorld(p.team, 1, .5).x, y: H / 2 + Math.sign(y) * GOAL * .35 } : this.shotAim(p);
+          this.shoot(p, aim);
+        } else if (input.b) {
+          let pick = null;
+          if (len > .3) {
+            let top = .5;   // 只傳給大致在搖桿方向上的隊友
+            for (const m of this.players) {
+              if (m.team !== p.team || m === p) continue;
+              const d = dist(p, m) || 1;
+              const align = ((m.x - p.x) * x + (m.y - p.y) * y) / (d * len);
+              if (align > top) { top = align; pick = { m, d, lead: { x: m.x + m.vx * d / 500, y: m.y + m.vy * d / 500 } }; }
+            }
+          }
+          pick = pick || this.findPass(p, 'best') || this.findPass(p, 'near');
+          if (pick) this.passTo(p, pick);
+        }
+      } else if (input.a && p.cool <= 0 && b.owner && b.owner.team !== p.team && dist(p, b) < PR + BR + 26 &&
+                 !(b.owner.role === 'GK' && this.inOwnBox(b.owner))) {
+        // 出腳搶斷：成功率比被動抄截高，失敗要等一下
+        p.cool = .6;
+        if (this.rand() < .55) {
+          const o = b.owner;
+          this.stats[p.team].tackles++;
+          o.stun = .45; o.cool = .7; o.hold = 0;
+          p.cool = 0;
+          this.take(p);
+        }
+      }
+      const speed = b.owner === p ? 140 : 170;
+      return { target: len > .15 ? { x: p.x + x / len * 80, y: p.y + y / len * 80 } : p, speed: speed * Math.min(1, len) };
     }
 
     wait(sec, text, then) { this.pause = sec; this.flash = text; this.next = then; }
@@ -185,11 +251,12 @@
       if (b.owner && b.owner.team === team) return set;
       const t = this.tactics[team], ballU = uOf(team, b.x);
       const ahead = { x: b.x + b.vx * .25, y: b.y + b.vy * .25 };
-      const list = this.players.filter(p => p.team === team && p.role !== 'GK' && p.stun <= 0)
+      // 手動球員由玩家決定要不要搶，不佔用 AI 搶球名額
+      const list = this.players.filter(p => p.team === team && p.role !== 'GK' && p.stun <= 0 && this.active[team] !== p)
         .sort((a, c) => dist(a, ahead) - dist(c, ahead));
       if (!list.length) return set;
       const line = [.5, .72, 1.01][t.press];
-      if (!b.owner || ballU < line) set.add(list[0]);
+      if (!b.owner || ballU < line || b.owner.hold > 2.5) set.add(list[0]);
       if (b.owner && t.press === 2 && list[1] && ballU > .35) set.add(list[1]);
       if (b.owner && ballU < .25 && list[1]) set.add(list[1]);
       return set;
@@ -204,6 +271,8 @@
 
       if (p.stun > 0) {
         target = p; speed = 0;
+      } else if (this.active[p.team] === p && !(p.role === 'GK' && b.owner === p && p.hold > 5)) {
+        ({ target, speed } = this.control(p));
       } else if (b.owner === p) {
         p.hold += DT;
         if (p.think <= 0) { p.think = sk.think; this.decide(p); if (b.owner !== p) return; }
@@ -229,7 +298,7 @@
       }
 
       const dx = target.x - p.x, dy = target.y - p.y, d = hypot(dx, dy);
-      const want = d > 2 ? Math.min(speed * sk.speed, d * 5) : 0;
+      const want = d > 2 ? Math.min(speed * (this.active[p.team] === p ? 1 : sk.speed), d * 5) : 0;
       const k = Math.min(1, DT * 9);
       p.vx += ((d ? dx / d * want : 0) - p.vx) * k;
       p.vy += ((d ? dy / d * want : 0) - p.vy) * k;
@@ -322,7 +391,8 @@
         case 'mark': {
           const list = foes.filter(o => o !== b.owner && o.role !== 'GK')
             .sort((m, n) => dist(m, own) - dist(n, own));
-          const o = list[0] || foes[0];
+          const before = this.players.filter(m => m.team === p.team && m.num < p.num && m.order === 'mark').length;
+          const o = list[before % list.length] || foes[0];
           const d = dist(o, own) || 1;
           return { target: { x: o.x + (own.x - o.x) / d * 40, y: o.y + (own.y - o.y) / d * 40 }, speed: 160 };
         }
@@ -374,9 +444,10 @@
         segDist(o, p, aim) < PR + BR + 4 && dist(o, p) < d);
     }
 
-    shoot(p) {
+    shoot(p, aim) {
       const b = this.ball, goal = toWorld(p.team, 1, .5);
-      this.kick(p, this.shotAim(p), 640);
+      // 離球門超過 18 公尺後，距離越遠偏得越多
+      this.kick(p, aim || this.shotAim(p), 640, Math.max(0, dist(p, goal) - 180) * SPREAD);
       this.stats[p.team].shots++;
       const y = b.y + b.vy * ((goal.x - b.x) / (b.vx || 1));
       if (Math.abs(y - H / 2) < GOAL / 2) this.stats[p.team].onTarget++;
@@ -480,7 +551,7 @@
       const dGoal = dist(p, goal);
 
       // 射門
-      const range = [230, 320, 440][t.shooting] + (t.mentality - 1) * 30;
+      const range = [200, 260, 340][t.shooting] + (t.mentality - 1) * 30;
       if (dGoal < range && p.hold > .15) {
         const chance = 1 - dGoal / range;
         if (!this.shotBlocked(p, this.shotAim(p)) && (chance > .3 || pressure < 60 || this.rand() < .25)) {
@@ -504,9 +575,9 @@
       this.dribble(p, goal);
     }
 
-    kick(p, target, power) {
+    kick(p, target, power, spread) {
       const b = this.ball;
-      const a = atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * this.skill[p.team].error;
+      const a = atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * (this.skill[p.team].error + (spread || 0));
       b.owner = null;
       b.x = p.x + cos(a) * (PR + BR);
       b.y = p.y + sin(a) * (PR + BR);
@@ -559,7 +630,9 @@
         if (o.role === 'GK' && this.inOwnBox(o)) return;
         const tacklers = this.rand() < .5 ? this.players : this.players.slice().reverse();
         for (const p of tacklers) {
-          if (p.team === o.team || p.stun > 0 || p.cool > 0 || dist(p, b) > PR + BR + 6) continue;
+          if (p.team === o.team || p.stun > 0 || p.cool > 0) continue;
+          // 抱球太久的人，從背後貼上去也能搶（否則站著背對對手就永遠搶不到）
+          if (dist(p, b) > PR + BR + 6 && !(o.hold > 1.5 && dist(p, o) < PR * 2 + 4)) continue;
           if (this.rand() < 2.2 * this.skill[p.team].tackle * DT) {
             this.stats[p.team].tackles++;
             o.stun = .45; o.cool = .7; o.hold = 0;
@@ -633,7 +706,7 @@
     runToEnd() { while (!this.over) this.step(); }
   }
 
-  const api = { math: { sin, cos, atan2 }, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
+  const api = { math: { sin, cos, atan2 }, TEAM, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

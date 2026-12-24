@@ -21,25 +21,25 @@ function run(label, homeKey, level, extra) {
     '撲救', avg(tot.saves), '傳球', avg(tot.passes), '抄截', avg(tot.tackles));
 }
 
-for (const level of ['easy', 'normal', 'hard']) run('balanced vs ' + level, 'balanced', level);
-for (const k of ['attack', 'defend', 'allout']) run(k + ' vs normal', k, 'normal');
+for (const level of ['easy', 'normal', 'hard']) run('diamond vs ' + level, 'diamond', level);
+for (const k of ['box', 'attack', 'defend']) run(k + ' vs normal', k, 'normal');
 
 // 積木範例程式：確認能編譯、能跑完
 const B = require('../js/brain.js');
 for (const key of Object.keys(B.TEMPLATES)) {
   const program = B.compile(B.TEMPLATES[key].state);
-  const t = S.makeTactics('balanced');
+  const t = S.makeTactics('diamond');
   t.players.forEach(p => { if (p.role !== 'GK') p.program = program; });
-  run('全隊:' + key, 'balanced', 'normal', { players: t.players });
+  run('全隊:' + key, 'diamond', 'normal', { players: t.players });
 }
 {
-  const t = S.makeTactics('balanced');
+  const t = S.makeTactics('diamond');
   t.players[1].program = B.compile(B.TEMPLATES.stopper.state);
-  t.players[2].program = B.compile(B.TEMPLATES.striker.state);
-  run('後衛+射手', 'balanced', 'normal', { players: t.players });
+  t.players[4].program = B.compile(B.TEMPLATES.striker.state);
+  run('後衛+射手', 'diamond', 'normal', { players: t.players });
 }
 {
-  const t = S.makeTactics('balanced');
+  const t = S.makeTactics('diamond');
   t.players[0].program = B.compile(B.TEMPLATES.keeper.state);
-  run('清道夫門將', 'balanced', 'normal', { players: t.players });
+  run('清道夫門將', 'diamond', 'normal', { players: t.players });
 }
