@@ -149,20 +149,18 @@
   const TEMPLATES = {
     empty: { name: '自由發揮（預設 AI）', state: hats([], [], []) },
     striker: { name: '射手', state: hats(
-      [when(and(cmp('goalDist', 'LT', 26), test('shotClear')), [hold('shoot')]),
-        when(cmp('foeDist', 'LT', 7), [hold('pass_best'), hold('dribble_safe')], [hold('dribble')])],
-      [off('forward')],
+      [when(and(cmp('goalDist', 'LT', 24), test('shotClear')), [hold('shoot')]), hold('auto')],
+      [off('auto')],
       [when(test('closest'), [off('chase')], [off('auto')])]) },
     playmaker: { name: '組織者', state: hats(
-      [when(and(cmp('goalDist', 'LT', 26), test('shotClear')), [hold('shoot')]),
-        when(cmp('foeDist', 'LT', 12), [hold('pass_best'), hold('dribble_safe')], [hold('dribble')])],
+      [when(and(cmp('goalDist', 'LT', 24), test('shotClear')), [hold('shoot')]),
+        when(cmp('foeDist', 'LT', 9), [hold('pass_best'), hold('dribble')], [hold('auto')])],
       [off('open')],
-      [when(test('closest'), [off('chase')], [off('mark')])]) },
+      [off('auto')]) },
     stopper: { name: '鐵衛', state: hats(
-      [when(and(cmp('goalDist', 'LT', 26), test('shotClear')), [hold('shoot')]),
-        when(cmp('foeDist', 'LT', 8), [hold('pass_best'), hold('clear')], [hold('pass_front'), hold('dribble')])],
+      [when(cmp('foeDist', 'LT', 8), [hold('pass_open'), hold('clear')], [hold('auto')])],
       [off('auto')],
-      [when(and(test('ballOwn'), test('closest')), [off('chase')], [off('retreat')])]) },
+      [when(test('ballOwn'), [when(test('closest'), [off('chase')], [off('retreat')])], [off('auto')])]) },
     keeper: { name: '清道夫門將', state: hats(
       [when(cmp('foeDist', 'LT', 12), [hold('pass_open'), hold('clear')], [hold('pass_best')])],
       [],

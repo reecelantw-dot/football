@@ -4,7 +4,7 @@
   const Brain = typeof module !== 'undefined' ? require('./brain.js') : root.Brain;
   const Sim = typeof module !== 'undefined' ? require('./sim.js') : root.Sim;
 
-  const VERSION = 2;            // 模擬邏輯有變動就要加一
+  const VERSION = 3;            // 模擬邏輯有變動就要加一
   const MAX_MESSAGE = 40000;
   const MAX_NODES = 400, MAX_DEPTH = 24;
   const DURATIONS = [60, 120, 240];

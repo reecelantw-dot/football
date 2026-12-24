@@ -15,16 +15,35 @@
   // 五人制；1 號固定是門將
   const TEAM = 5;
   const PRESETS = {
-    diamond: { name: '1-2-1 菱形', players: [['GK', .05, .5], ['DF', .24, .5], ['MF', .45, .2], ['MF', .45, .8], ['FW', .68, .5]] },
-    box:     { name: '2-1-1 方陣', players: [['GK', .05, .5], ['DF', .24, .3], ['DF', .24, .7], ['MF', .47, .5], ['FW', .68, .5]] },
-    attack:  { name: '壓上進攻',   players: [['GK', .06, .5], ['DF', .3, .5], ['MF', .5, .22], ['FW', .68, .36], ['FW', .66, .74]] },
-    defend:  { name: '穩守反擊',   players: [['GK', .05, .5], ['DF', .22, .28], ['DF', .22, .72], ['MF', .44, .5], ['FW', .66, .4]] },
+    diamond: { name: '1-2-1 菱形', players: [['GK', 0.05, 0.5], ['DF', 0.21, 0.57], ['MF', 0.45, 0.14], ['MF', 0.56, 0.59], ['FW', 0.65, 0.73]] },
+    box:     { name: '2-1-1 方陣', players: [['GK', 0.05, 0.5], ['DF', 0.21, 0.27], ['DF', 0.23, 0.86], ['MF', 0.54, 0.44], ['FW', 0.73, 0.46]] },
+    attack:  { name: '壓上進攻',   players: [['GK', 0.06, 0.5], ['DF', 0.38, 0.77], ['MF', 0.43, 0.14], ['FW', 0.7, 0.23], ['FW', 0.66, 0.61]] },
+    defend:  { name: '穩守反擊',   players: [['GK', 0.05, 0.5], ['DF', 0.22, 0.25], ['DF', 0.16, 0.86], ['MF', 0.5, 0.52], ['FW', 0.69, 0.4]] },
   };
 
   const LEVELS = {
     easy:   { think: .42, error: .13, speed: .93, tackle: .8,  save: .85 },
     normal: { think: .28, error: .07, speed: 1,   tackle: 1,   save: 1 },
-    hard:   { think: .22, error: .05, speed: 1.025, tackle: 1.06, save: 1.04 },
+    hard:   { think: .18, error: .035, speed: 1.06, tackle: 1.2, save: 1.08 },
+  };
+
+  // 球隊方針的數值（由 test/tune.js 搜尋出來；三個值依序對應介面的三個選項）
+  const TUNE = {
+    line: [.45, .66, .832],   // 逼搶線：球在對方進攻方向的這個位置以內才上前
+    second: .819,              // 高位逼搶時，球超過這裡就派第二人
+    pressSpeed: [.994, 1, .962],   // 搶球者速度（高位逼搶耗體力）
+    pressTackle: [1.69, 1, 1.04],   // 在自家半場的抄截加成
+    mentTackle: [1.185, 1, 1.043],  // 心態對自家半場抄截的影響
+    mentRange: [-30, 0, 36],      // 心態對射門距離的影響
+    shift: [-.082, 0, .065],     // 心態造成的站位前後移
+    range: [240, 260, 275],    // AI 願意射門的距離
+    need: [109, 110, 80],      // AI 傳球門檻（越低越常傳）
+    eager: .3,                 // AI 射門意願：距離夠近到這個比例就射（越小越常射）
+    tackle: 1.6,               // 每秒抄截機率
+    keep: 1.12,                // 門將抱住球的基礎機率
+    spread: .0009,             // 遠射偏移量
+    force: .6,                 // 射門路線被擋時，距離小於射程的這個比例仍照射
+    windup: .65,               // 控球多久後才能射門（秒）
   };
 
   function makeTactics(key, extra) {
@@ -85,7 +104,6 @@
     if (x < 0) a = PI - a;
     return y < 0 ? -a : a;
   }
-  const SPREAD = 0.0009;
   const DRAG = 0.9859331;   // 約等於 exp(-0.85 / 60)
 
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -255,9 +273,9 @@
       const list = this.players.filter(p => p.team === team && p.role !== 'GK' && p.stun <= 0 && this.active[team] !== p)
         .sort((a, c) => dist(a, ahead) - dist(c, ahead));
       if (!list.length) return set;
-      const line = [.5, .72, 1.01][t.press];
+      const line = TUNE.line[t.press];
       if (!b.owner || ballU < line || b.owner.hold > 2.5) set.add(list[0]);
-      if (b.owner && t.press === 2 && list[1] && ballU > .35) set.add(list[1]);
+      if (b.owner && t.press === 2 && list[1] && ballU > TUNE.second) set.add(list[1]);
       if (b.owner && ballU < .25 && list[1]) set.add(list[1]);
       return set;
     }
@@ -291,7 +309,7 @@
         const lead = b.owner ? .1 : .25;
         const v = b.owner || b;
         target = { x: b.x + v.vx * lead, y: b.y + v.vy * lead };
-        speed = 164;
+        speed = 164 * TUNE.pressSpeed[this.tactics[p.team].press];
       } else {
         if (p.think <= 0 || !p.aim) { p.think = sk.think * 1.5; p.aim = this.position(p); }
         target = p.aim;
@@ -332,7 +350,7 @@
       const ballU = uOf(p.team, b.x);
       const ballV = p.team ? 1 - b.y / H : b.y / H;
       const follow = { DF: .45, MF: .6, FW: .45 }[p.role] || .45;
-      let u = p.su + (ballU - .45) * follow + (t.mentality - 1) * .09;
+      let u = p.su + (ballU - .45) * follow + TUNE.shift[t.mentality];
       u += attacking ? { DF: .08, MF: .15, FW: .2 }[p.role] : -.05 - (2 - t.press) * .04;
       const v = p.sv + (ballV - p.sv) * (attacking ? .08 : .3);
       u = clamp(u, .08, .92);
@@ -444,10 +462,18 @@
         segDist(o, p, aim) < PR + BR + 4 && dist(o, p) < d);
     }
 
+    windUp(p) {
+      const goal = toWorld(p.team, 1, .5);
+      const d = dist(p, goal) || 1;
+      p.fx = (goal.x - p.x) / d; p.fy = (goal.y - p.y) / d;
+      p.aim = { x: p.x, y: p.y };
+      p.think = Math.min(p.think, TUNE.windup - p.hold);
+    }
+
     shoot(p, aim) {
       const b = this.ball, goal = toWorld(p.team, 1, .5);
       // 離球門超過 18 公尺後，距離越遠偏得越多
-      this.kick(p, aim || this.shotAim(p), 640, Math.max(0, dist(p, goal) - 180) * SPREAD);
+      this.kick(p, aim || this.shotAim(p), 640, Math.max(0, dist(p, goal) - 180) * TUNE.spread);
       this.stats[p.team].shots++;
       const y = b.y + b.vy * ((goal.x - b.x) / (b.vx || 1));
       if (Math.abs(y - H / 2) < GOAL / 2) this.stats[p.team].onTarget++;
@@ -513,7 +539,12 @@
 
     // 執行持球行動；做不到時回傳 false，讓程式繼續看下一塊積木
     perform(p, act) {
-      if (act === 'shoot') { this.shoot(p); return true; }
+      if (act === 'shoot') {
+        // 起腳需要時間：面向球門站定，這段期間可能被搶
+        if (p.hold < TUNE.windup) { this.windUp(p); return true; }
+        this.shoot(p);
+        return true;
+      }
       if (act === 'clear') { this.clearBall(p); return true; }
       if (act.startsWith('pass_')) {
         const pick = this.findPass(p, act.slice(5));
@@ -551,18 +582,23 @@
       const dGoal = dist(p, goal);
 
       // 射門
-      const range = [200, 260, 340][t.shooting] + (t.mentality - 1) * 30;
+      const range = TUNE.range[t.shooting] + TUNE.mentRange[t.mentality];
       if (dGoal < range && p.hold > .15) {
         const chance = 1 - dGoal / range;
-        if (!this.shotBlocked(p, this.shotAim(p)) && (chance > .3 || pressure < 60 || this.rand() < .25)) {
-          this.shoot(p);
+        // 先看門將遠側的角，被擋住就換另一個角；兩邊都被擋但夠近時照射
+        const first = this.shotAim(p), second = { x: first.x, y: H - first.y };
+        const aim = !this.shotBlocked(p, first) ? first : !this.shotBlocked(p, second) ? second
+          : dGoal < range * TUNE.force ? first : null;
+        if (aim && (chance > TUNE.eager || pressure < 60 || this.rand() < .25)) {
+          if (p.hold < TUNE.windup) { this.windUp(p); return; }
+          this.shoot(p, aim);
           return;
         }
       }
 
       // 傳球
       const best = this.findPass(p, 'best');
-      const need = [150, 110, 70][t.passing] - (pressure < 75 ? 75 : 0) - (p.role === 'GK' ? 120 : 0) - p.hold * 18;
+      const need = TUNE.need[t.passing] - (pressure < 75 ? 75 : 0) - (p.role === 'GK' ? 120 : 0) - p.hold * 18;
       if (best && best.score > need && p.hold > .2) {
         this.passTo(p, best);
         return;
@@ -633,7 +669,9 @@
           if (p.team === o.team || p.stun > 0 || p.cool > 0) continue;
           // 抱球太久的人，從背後貼上去也能搶（否則站著背對對手就永遠搶不到）
           if (dist(p, b) > PR + BR + 6 && !(o.hold > 1.5 && dist(p, o) < PR * 2 + 4)) continue;
-          if (this.rand() < 2.2 * this.skill[p.team].tackle * DT) {
+          const own = this.tactics[p.team];
+          const bonus = uOf(p.team, b.x) < .5 ? TUNE.pressTackle[own.press] * TUNE.mentTackle[own.mentality] : 1;
+          if (this.rand() < TUNE.tackle * this.skill[p.team].tackle * bonus * DT) {
             this.stats[p.team].tackles++;
             o.stun = .45; o.cool = .7; o.hold = 0;
             this.take(p);
@@ -657,7 +695,7 @@
         const isShot = this.shot && this.shot.team !== p.team;
         if (near.keeper && isShot) {
           this.stats[p.team].saves++;
-          const hold = clamp((1.12 - speed / 900) * this.skill[p.team].save, .15, .95);
+          const hold = clamp((TUNE.keep - speed / 900) * this.skill[p.team].save, .15, .95);
           if (this.rand() < hold) {
             this.log(this.name(p) + ' 沒收了射門', 'save');
             this.take(p);
@@ -680,6 +718,9 @@
           if (b.x < -BR || b.x > W + BR) this.goal(b.x < W / 2 ? 1 : 0);
           return;
         }
+        // 射偏出底線：球門球，不再彈回場內讓射門方撿
+        const defend = b.x < W / 2 ? 0 : 1;
+        if (this.shot && this.shot.team !== defend) { this.goalKick(defend); return; }
         b.x = clamp(b.x, BR, W - BR); b.vx *= -.65;
       }
       if (b.y < BR || b.y > H - BR) { b.y = clamp(b.y, BR, H - BR); b.vy *= -.65; }
@@ -691,6 +732,23 @@
       b.vx = cos(a) * speed; b.vy = sin(a) * speed;
       p.cool = .35;
       this.lastTouch = p; this.pass = null; this.shot = null;
+    }
+
+    goalKick(team) {
+      const b = this.ball;
+      const keeper = this.players.find(p => p.team === team && p.role === 'GK');
+      const spot = toWorld(team, .05, .5);
+      Object.assign(keeper, { x: spot.x, y: spot.y, vx: 0, vy: 0, fx: team ? -1 : 1, fy: 0, stun: 0, cool: 0 });
+      // 對方退出禁區
+      for (const p of this.players) {
+        if (p.team !== team && uOf(team, p.x) < (BOX_D + 40) / W && Math.abs(p.y - H / 2) < BOX_H / 2 + 40) {
+          p.x = toWorld(team, (BOX_D + 40) / W, .5).x;
+        }
+      }
+      this.take(keeper);
+      b.x = keeper.x + keeper.fx * (PR + BR - 3); b.y = keeper.y;
+      keeper.think = .6;
+      this.wait(.8, '球門球', () => {});
     }
 
     goal(team) {
@@ -706,7 +764,7 @@
     runToEnd() { while (!this.over) this.step(); }
   }
 
-  const api = { math: { sin, cos, atan2 }, TEAM, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
+  const api = { math: { sin, cos, atan2 }, TEAM, TUNE, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

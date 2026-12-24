@@ -40,5 +40,7 @@
 - `js/ui.js`、`js/coder.js`、`js/input.js` 介面、積木編輯器與手動按鍵
 - `node test/balance.js 150` 大量模擬，檢查平衡
 - `node test/net.js` 連線流程與雙方結果一致性
+- `node test/matrix.js 400` 陣型、方針、範例積木的勝率矩陣（`SEED=555` 換一組種子驗證）
+- `node test/tune.js`、`node test/formations.js` 自動搜尋方針數值與陣型站位
 
 Blockly 13.5.1 放在 `vendor/blockly/`（Apache-2.0），PeerJS 1.5.5 放在 `vendor/peerjs/`（MIT）。
