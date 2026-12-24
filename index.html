@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>三對三戰術足球</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>⚽ 三對三戰術足球</h1>
+    <p>佈陣、寫行動邏輯，開場後全部交給 AI。</p>
+  </header>
+
+  <main>
+    <div id="board" hidden>
+      <span class="team blue">藍隊（你）</span>
+      <b id="score">0 : 0</b>
+      <span class="team red">紅隊（AI）</span>
+      <span id="clock">00:00</span>
+    </div>
+
+    <canvas id="pitch" width="1140" height="600"></canvas>
+
+    <section id="setup">
+      <p class="hint">在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。</p>
+      <div class="cards">
+        <div class="card">
+          <h2>陣型與比賽</h2>
+          <label>預設陣型 <select id="preset"></select></label>
+          <label>對手難度
+            <select id="level"><option value="easy">簡單</option><option value="normal" selected>普通</option><option value="hard">困難</option></select>
+          </label>
+          <label>比賽長度
+            <select id="duration"><option value="60">1 分鐘</option><option value="120" selected>2 分鐘</option><option value="240">4 分鐘</option></select>
+          </label>
+          <button id="reroll">換一個對手</button>
+        </div>
+        <div class="card">
+          <h2>球隊方針</h2>
+          <div id="policies"></div>
+        </div>
+        <div class="card">
+          <h2>球員</h2>
+          <div id="squad"></div>
+          <button id="openCode">🧩 編輯行動程式</button>
+        </div>
+      </div>
+      <button id="start" class="big">開場！</button>
+    </section>
+
+    <section id="match" hidden>
+      <div class="controls">
+        <button data-speed="0">暫停</button>
+        <button data-speed="1" class="on">1×</button>
+        <button data-speed="2">2×</button>
+        <button data-speed="4">4×</button>
+        <button id="skip">直接看結果</button>
+        <label><input type="checkbox" id="labels" checked> 顯示球員正在執行的積木</label>
+        <button id="back">回到佈陣</button>
+      </div>
+      <div id="result" hidden></div>
+      <ul id="log"></ul>
+    </section>
+  </main>
+
+  <div id="coder" hidden>
+    <div class="bar">
+      <div id="tabs"></div>
+      <label>套用範例 <select id="template"></select></label>
+      <button id="closeCode">完成</button>
+    </div>
+    <p class="hint">積木由上往下判斷，執行第一個「做得到」的行動；沒有任何行動時，球員會依球隊方針自由發揮。</p>
+    <div id="blockly"></div>
+  </div>
+
+  <script src="vendor/blockly/blockly_compressed.js"></script>
+  <script src="vendor/blockly/blocks_compressed.js"></script>
+  <script src="vendor/blockly/msg/zh-hant.js"></script>
+  <script src="js/brain.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/coder.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
