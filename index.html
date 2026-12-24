@@ -13,17 +13,25 @@
   </header>
 
   <main>
+    <div id="online">
+      <button id="invite">👥 邀請朋友對戰</button>
+      <span id="netStatus"></span>
+      <input id="link" readonly hidden aria-label="邀請連結">
+      <button id="copyLink" hidden>複製連結</button>
+      <button id="leave" hidden>離開連線</button>
+    </div>
+
     <div id="board" hidden>
-      <span class="team blue">藍隊（你）</span>
+      <span class="team blue" id="blueName">藍隊（你）</span>
       <b id="score">0 : 0</b>
-      <span class="team red">紅隊（AI）</span>
+      <span class="team red" id="redName">紅隊（AI）</span>
       <span id="clock">00:00</span>
     </div>
 
     <canvas id="pitch" width="1140" height="600"></canvas>
 
     <section id="setup">
-      <p class="hint">在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。</p>
+      <p class="hint" id="setupHint"></p>
       <div class="cards">
         <div class="card">
           <h2>陣型與比賽</h2>
@@ -77,9 +85,12 @@
   <script src="vendor/blockly/blockly_compressed.js"></script>
   <script src="vendor/blockly/blocks_compressed.js"></script>
   <script src="vendor/blockly/msg/zh-hant.js"></script>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
   <script src="js/brain.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/render.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/peer.js"></script>
   <script src="js/coder.js"></script>
   <script src="js/ui.js"></script>
 </body>

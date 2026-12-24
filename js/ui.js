@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { Sim: S, Brain, Render, Coder } = window;
+  const { Sim: S, Brain, Render, Coder, Net, PeerLink } = window;
   const $ = id => document.getElementById(id);
   const canvas = $('pitch'), ctx = canvas.getContext('2d');
   const KEY = 'football3v3';
@@ -30,16 +30,23 @@
   let seed = (Math.random() * 1e9) | 0;
   let opponent, match = null, speed = 1, drag = null, shown = 0;
 
+  // 連線對戰狀態；null 代表單機對 AI
+  let online = null;
+  const mySide = () => online && !online.link.host ? 1 : 0;
+
   function reroll() {
     seed = (seed + 7919) | 0;
     opponent = S.aiTactics(data.level, S.mulberry32(seed));
   }
 
   // ---- 佈陣 ----
-  const figures = () => [data.tactics, opponent].flatMap((t, team) => t.players.map((p, i) => {
-    const u = team ? Math.min(p.u, .46) : p.u;
-    return { team, num: i + 1, role: p.role, x: (team ? 1 - u : u) * S.W, y: (team ? 1 - p.v : p.v) * S.H };
-  }));
+  // 站位 (u, v) 以進攻方向表示；紅隊在右側，要旋轉 180 度
+  const spot = (team, u, v) => ({ x: (team ? 1 - u : u) * S.W, y: (team ? 1 - v : v) * S.H });
+  const squadFigures = (t, team, clampU) => t.players.map((p, i) =>
+    Object.assign({ team, num: i + 1, role: p.role }, spot(team, Math.min(p.u, clampU), p.v)));
+  // 連線時看不到對手佈陣
+  const figures = () => online ? squadFigures(data.tactics, mySide(), 1)
+    : squadFigures(data.tactics, 0, 1).concat(squadFigures(opponent, 1, .46));
 
   function buildSetup() {
     for (const k in S.PRESETS) $('preset').add(new Option(S.PRESETS[k].name, k));
@@ -85,6 +92,7 @@
       };
       const l = document.createElement('label');
       const rules = Brain.compile(p.code) ? '🧩 自訂邏輯' : '預設 AI';
+      sel.disabled = locked();
       l.append(`${i + 1} 號（${rules}）`, sel);
       return l;
     }));
@@ -96,12 +104,12 @@
   }
 
   canvas.addEventListener('pointerdown', e => {
-    if (match) return;
+    if (match || locked()) return;
     const m = toCanvas(e);
     drag = null;
     let best = 45;
     data.tactics.players.forEach(p => {
-      const q = Render.project(p.u * S.W, p.v * S.H);
+      const at = spot(mySide(), p.u, p.v), q = Render.project(at.x, at.y);
       const d = Math.hypot(q.x - m.x, q.y - 22 - m.y);
       if (d < best) { best = d; drag = { p, dx: q.x - m.x, dy: q.y - m.y }; }
     });
@@ -110,8 +118,9 @@
   canvas.addEventListener('pointermove', e => {
     if (!drag) return;
     const m = toCanvas(e), w = Render.unproject(m.x + drag.dx, m.y + drag.dy);
-    drag.p.u = Math.max(.03, Math.min(.72, w.x / S.W));
-    drag.p.v = Math.max(.05, Math.min(.95, w.y / S.H));
+    const at = spot(mySide(), w.x / S.W, w.y / S.H);   // 旋轉兩次等於原樣，可反推 (u, v)
+    drag.p.u = Math.max(.03, Math.min(.72, at.x / S.W));
+    drag.p.v = Math.max(.05, Math.min(.95, at.y / S.H));
     data.preset = $('preset').value = 'custom';
   });
   const drop = () => { if (drag) { drag = null; persist(); } };
@@ -157,9 +166,16 @@
   }
 
   function start() {
+    if (online) return ready();
     const home = copy(data.tactics);
     home.players.forEach(p => { p.program = Brain.compile(p.code); });
-    match = new S.Match({ home, away: opponent, level: data.level, duration: +data.duration, seed: (Math.random() * 1e9) | 0 });
+    play({ home, away: opponent, level: data.level, duration: +data.duration, seed: (Math.random() * 1e9) | 0 });
+  }
+
+  function play(options) {
+    drag = null;
+    if (!$('coder').hidden) { $('coder').hidden = true; }
+    match = new S.Match(options);
     shown = 0;
     $('log').replaceChildren();
     $('result').hidden = true;
@@ -171,10 +187,114 @@
 
   function back() {
     match = null;
-    reroll();
+    if (!online) reroll();
     $('setup').hidden = false;
     $('match').hidden = $('board').hidden = true;
+    refresh();
   }
+
+  // ---- 連線對戰 ----
+  const locked = () => !!(online && online.waiting);
+
+  function refresh() {
+    const on = !!online, lock = locked(), side = mySide();
+    $('invite').hidden = on;
+    $('leave').hidden = !on;
+    $('link').hidden = $('copyLink').hidden = !(on && online.link.host && !online.connected && online.room);
+    $('level').disabled = $('reroll').disabled = on;
+    $('duration').disabled = lock || (on && !online.link.host);
+    $('preset').disabled = $('openCode').disabled = lock;
+    document.querySelectorAll('#policies select, #squad select').forEach(e => { e.disabled = lock; });
+    $('start').disabled = on && (!online.connected || lock);
+    $('start').textContent = !on ? '開場！' : lock ? '已準備，等待對手…' : '準備好了！';
+    $('setupHint').textContent = !on ? '在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。'
+      : `拖曳你的${side ? '紅色球員（你在右側，往左進攻）' : '藍色球員（你在左側，往右進攻）'}。雙方都按「準備好了」才會互相看到。比賽長度由房主決定。`;
+    $('blueName').textContent = on ? `藍隊（${side ? '對手' : '你'}）` : '藍隊（你）';
+    $('redName').textContent = on ? `紅隊（${side ? '你' : '對手'}）` : '紅隊（AI）';
+    if (!on) return;
+    $('netStatus').textContent = !online.connected
+      ? (!online.link.host ? '正在連線到房主…' : online.room ? '把連結傳給朋友，等待加入…' : '正在開房…')
+      : online.peerReady ? '✅ 已連線，對手準備好了！' : lock ? '✅ 已連線，等待對手準備…' : '✅ 已連線';
+  }
+
+  function ready() {
+    let payload;
+    try { payload = Net.makePayload(data.tactics, +data.duration); }
+    catch (e) { $('netStatus').textContent = '⚠️ ' + e.message; return; }
+    if (match) back();
+    online.waiting = true;
+    refresh();
+    online.session.ready(payload);
+  }
+
+  function goOnline(room) {
+    if (!window.Peer || location.protocol === 'file:') {
+      $('netStatus').textContent = '⚠️ 連線對戰要透過網站開啟（例如 GitHub Pages），直接開檔案無法使用';
+      return;
+    }
+    if (match) back();
+    const state = { connected: false, waiting: false, peerReady: false, room: null };
+    const current = () => online === state;
+    state.link = PeerLink.connect({
+      room,
+      onRoom: id => {
+        if (!current()) return;
+        state.room = id;
+        const url = new URL(location.href);
+        url.search = '?room=' + id;
+        url.hash = '';
+        $('link').value = url.href;
+        refresh();
+      },
+      onOpen: () => { if (current()) { state.connected = true; refresh(); } },
+      onData: msg => { if (current()) state.session.receive(msg); },
+      onClose: reason => {
+        if (!current()) return;
+        endOnline();
+        $('netStatus').textContent = '⚠️ ' + reason;
+      },
+    });
+    state.session = new Net.Session({
+      host: state.link.host,
+      send: state.link.send,
+      onPeerReady: () => {
+        if (!current()) return;
+        state.peerReady = true;
+        $('rematchNote') && ($('rematchNote').textContent = '對手已準備好下一場！');
+        refresh();
+      },
+      onStart: (options, code) => {
+        if (!current()) return;
+        state.waiting = state.peerReady = false;
+        refresh();
+        play(options);
+        $('netStatus').textContent = `✅ 已連線　比賽編號 ${code}（雙方應該相同）`;
+      },
+      onError: reason => { if (current()) state.link.fail(reason); },
+    });
+    online = state;
+    refresh();
+  }
+
+  function endOnline() {
+    if (!online) return;
+    online.link.leave();
+    online = null;
+    history.replaceState(null, '', location.pathname);
+    $('netStatus').textContent = '';
+    if (!match) reroll();
+    else { $('rematchNote') && ($('rematchNote').textContent = '連線已結束'); }
+    refresh();
+  }
+
+  $('invite').onclick = () => goOnline();
+  $('leave').onclick = () => { endOnline(); if (match) back(); };
+  $('copyLink').onclick = () => {
+    $('link').select();
+    const done = () => { $('copyLink').textContent = '已複製'; setTimeout(() => { $('copyLink').textContent = '複製連結'; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText($('link').value).then(done, () => {});
+    else if (document.execCommand('copy')) done();
+  };
 
   function showResult() {
     const [a, b] = match.score, s = match.stats;
@@ -182,12 +302,16 @@
     const rows = [['控球率', s.map(x => Math.round(x.poss / total * 100) + '%')]].concat(
       [['射門', 'shots'], ['射正', 'onTarget'], ['成功傳球', 'passes'], ['抄截', 'tackles'], ['撲救', 'saves']]
         .map(([label, k]) => [label, s.map(x => x[k])]));
-    $('result').innerHTML = `<h2>${a > b ? '🏆 你贏了！' : a < b ? '輸了，調整戰術再來！' : '平手'}</h2>
+    const mine = match.score[mySide()], theirs = match.score[1 - mySide()];
+    $('result').innerHTML = `<h2>${mine > theirs ? '🏆 你贏了！' : mine < theirs ? '輸了，調整戰術再來！' : '平手'}</h2>
       <table>${rows.map(([l, v]) => `<tr><td class="team blue">${v[0]}</td><td>${l}</td><td class="team red">${v[1]}</td></tr>`).join('')}</table>`;
     const again = document.createElement('button');
-    again.textContent = '同一對手再踢一場';
-    again.onclick = start;
-    $('result').append(again);
+    again.textContent = online ? '調整戰術，再戰一場' : '同一對手再踢一場';
+    again.onclick = online ? back : start;
+    const note = document.createElement('p');
+    note.id = 'rematchNote';
+    if (online && online.peerReady) note.textContent = '對手已準備好下一場！';
+    $('result').append(again, note);
     $('result').hidden = false;
   }
 
@@ -235,5 +359,9 @@
 
   reroll();
   buildSetup();
+  refresh();
+  const room = new URLSearchParams(location.search).get('room');
+  if (PeerLink.validRoom(room)) goOnline(room);
+  else if (room) $('netStatus').textContent = '⚠️ 邀請連結不完整';
   requestAnimationFrame(frame);
 })();

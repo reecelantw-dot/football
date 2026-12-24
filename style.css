@@ -16,6 +16,10 @@ button:hover { background: #30497a; }
 button.on { background: #2f7bf6; border-color: #2f7bf6; }
 .big { display: block; margin: 14px auto; font-size: 1.3rem; padding: 10px 60px; background: #1f9d55; border-color: #1f9d55; }
 .big:hover { background: #25b563; }
+#online { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-bottom: 8px; }
+#netStatus { color: #ffd866; font-size: .92rem; }
+#link { font: inherit; width: min(420px, 100%); border-radius: 6px; border: 1px solid #3b5277; background: #192a42; color: #fff; padding: 6px 8px; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
 #board { display: flex; justify-content: center; align-items: center; gap: 14px; margin-bottom: 6px; font-size: 1.1rem; }
 #score { font-size: 2rem; }
 .team.blue { color: #6fb1ff; }

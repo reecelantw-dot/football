@@ -59,13 +59,40 @@
     };
   }
 
+  // Math.sin / atan2 / hypot 等在不同瀏覽器可能有極小差異，連線對戰要求雙方結果完全相同，
+  // 所以改用只靠四則運算與 sqrt 的版本（這些在 IEEE 754 下結果固定）。
+  const PI = 3.141592653589793;
+  const hypot = (x, y) => Math.sqrt(x * x + y * y);
+  function sin(a) {
+    a -= 2 * PI * Math.round(a / (2 * PI));
+    if (a > PI / 2) a = PI - a;
+    else if (a < -PI / 2) a = -PI - a;
+    const q = a * a;
+    return a * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72 * (1 - q / 110 * (1 - q / 156))))));
+  }
+  const cos = a => sin(a + PI / 2);
+  function atan2(y, x) {
+    if (!x && !y) return 0;
+    const ax = Math.abs(x), ay = Math.abs(y);
+    let t = Math.min(ax, ay) / Math.max(ax, ay);
+    // 半角公式兩次，讓級數收斂得快
+    t /= 1 + Math.sqrt(1 + t * t);
+    t /= 1 + Math.sqrt(1 + t * t);
+    const q = t * t;
+    let a = 4 * t * (1 - q * (1 / 3 - q * (1 / 5 - q * (1 / 7 - q * (1 / 9 - q * (1 / 11 - q / 13))))));
+    if (ay > ax) a = PI / 2 - a;
+    if (x < 0) a = PI - a;
+    return y < 0 ? -a : a;
+  }
+  const DRAG = 0.9859331;   // 約等於 exp(-0.85 / 60)
+
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const dist = (a, b) => hypot(a.x - b.x, a.y - b.y);
 
   function segDist(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+    return hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
   }
 
   // 座標互換（兩隊互為 180 度鏡射）
@@ -201,21 +228,21 @@
         target = p.aim;
       }
 
-      const dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy);
+      const dx = target.x - p.x, dy = target.y - p.y, d = hypot(dx, dy);
       const want = d > 2 ? Math.min(speed * sk.speed, d * 5) : 0;
       const k = Math.min(1, DT * 9);
       p.vx += ((d ? dx / d * want : 0) - p.vx) * k;
       p.vy += ((d ? dy / d * want : 0) - p.vy) * k;
       p.x = clamp(p.x + p.vx * DT, PR, W - PR);
       p.y = clamp(p.y + p.vy * DT, PR, H - PR);
-      const s = Math.hypot(p.vx, p.vy);
+      const s = hypot(p.vx, p.vy);
       if (s > 10) { p.fx = p.vx / s; p.fy = p.vy / s; }
     }
 
     keeperTarget(p) {
       const b = this.ball, u = uOf(p.team, b.x);
       const inBox = u < BOX_D / W && Math.abs(b.y - H / 2) < BOX_H / 2;
-      const speed = Math.hypot(b.vx, b.vy);
+      const speed = hypot(b.vx, b.vy);
       if (!b.owner && inBox && speed < 260) return b;
       if (b.owner && b.owner.team !== p.team && inBox && dist(p, b) < 90) return b;
       const gx = p.team ? W : 0;
@@ -225,7 +252,7 @@
         if (t > 0 && t < 1.2) return { x: p.x, y: clamp(b.y + b.vy * t, H / 2 - GOAL / 2, H / 2 + GOAL / 2) };
       }
       const depth = clamp(p.su * W, 25, 90);
-      const dx = b.x - gx, dy = b.y - H / 2, d = Math.hypot(dx, dy) || 1;
+      const dx = b.x - gx, dy = b.y - H / 2, d = hypot(dx, dy) || 1;
       return { x: gx + dx / d * depth, y: H / 2 + dy / d * depth * 1.6 };
     }
 
@@ -397,10 +424,10 @@
     dribble(p, toward) {
       const foes = this.players.filter(o => o.team !== p.team);
       let aim = toward, top = -Infinity;
-      const base = Math.atan2(toward.y - p.y, toward.x - p.x);
+      const base = atan2(toward.y - p.y, toward.x - p.x);
       for (const off of [0, .5, -.5, 1.1, -1.1, 1.8, -1.8, Math.PI]) {
         const a = base + off;
-        const c = { x: p.x + Math.cos(a) * 90, y: p.y + Math.sin(a) * 90 };
+        const c = { x: p.x + cos(a) * 90, y: p.y + sin(a) * 90 };
         if (c.x < 25 || c.x > W - 25 || c.y < 25 || c.y > H - 25) continue;
         const room = foes.reduce((s, o) => Math.min(s, segDist(o, p, c)), 110);
         const score = room * 1.4 - Math.abs(off) * 45;
@@ -479,13 +506,13 @@
 
     kick(p, target, power) {
       const b = this.ball;
-      const a = Math.atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * this.skill[p.team].error;
+      const a = atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * this.skill[p.team].error;
       b.owner = null;
-      b.x = p.x + Math.cos(a) * (PR + BR);
-      b.y = p.y + Math.sin(a) * (PR + BR);
-      b.vx = Math.cos(a) * power;
-      b.vy = Math.sin(a) * power;
-      p.fx = Math.cos(a); p.fy = Math.sin(a);
+      b.x = p.x + cos(a) * (PR + BR);
+      b.y = p.y + sin(a) * (PR + BR);
+      b.vx = cos(a) * power;
+      b.vy = sin(a) * power;
+      p.fx = cos(a); p.fy = sin(a);
       p.cool = .4; p.hold = 0; p.aim = null;
       this.lastTouch = p;
       this.pass = null;
@@ -544,11 +571,10 @@
       }
 
       b.x += b.vx * DT; b.y += b.vy * DT;
-      const drag = Math.exp(-.85 * DT);
-      b.vx *= drag; b.vy *= drag;
+      b.vx *= DRAG; b.vy *= DRAG;
 
       // 觸球
-      const speed = Math.hypot(b.vx, b.vy);
+      const speed = hypot(b.vx, b.vy);
       const near = this.players.filter(p => p.cool <= 0 && p.stun <= 0)
         .map(p => ({ p, d: dist(p, b), keeper: p.role === 'GK' && this.inOwnBox(p) }))
         .filter(o => o.d < PR + BR + (o.keeper ? 11 : 1))
@@ -588,8 +614,8 @@
 
     deflect(p, speed) {
       const b = this.ball;
-      const a = Math.atan2(b.y - p.y, b.x - p.x) + (this.rand() - .5) * 1.4;
-      b.vx = Math.cos(a) * speed; b.vy = Math.sin(a) * speed;
+      const a = atan2(b.y - p.y, b.x - p.x) + (this.rand() - .5) * 1.4;
+      b.vx = cos(a) * speed; b.vy = sin(a) * speed;
       p.cool = .35;
       this.lastTouch = p; this.pass = null; this.shot = null;
     }
@@ -607,7 +633,7 @@
     runToEnd() { while (!this.over) this.step(); }
   }
 
-  const api = { Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
+  const api = { math: { sin, cos, atan2 }, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
