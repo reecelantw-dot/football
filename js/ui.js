@@ -32,6 +32,9 @@
       }
     }
   } catch (e) { /* 存檔壞掉或無法使用儲存空間時用預設值 */ }
+  for (const p of data.tactics.players) {
+    if (!Array.isArray(p.stats) || p.stats.length !== S.STATS.length || S.statCost(p.stats) > S.STAT_BUDGET) p.stats = [3, 3, 3, 3];
+  }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 忽略 */ } };
 
   let seed = (Math.random() * 1e9) | 0;
@@ -95,8 +98,36 @@
     sel.onchange = () => { data.control = sel.value; persist(); };
   }
 
+  function buildStats() {
+    const row = (tag, cells) => {
+      const tr = document.createElement('tr');
+      for (const c of cells) { const td = document.createElement(tag); td.append(c); tr.append(td); }
+      return tr;
+    };
+    const head = row('th', ['球員', ...S.STATS.map(s => s.name), '剩餘點數']);
+    S.STATS.forEach((s, i) => { head.children[i + 1].title = s.tip; });
+    $('stats').replaceChildren(head, ...data.tactics.players.map((p, n) => {
+      const left = S.STAT_BUDGET - S.statCost(p.stats);
+      const selects = S.STATS.map((s, i) => {
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', `${n + 1} 號${s.name}`);
+        for (let v = 1; v <= S.STAT_MAX; v++) {
+          const option = new Option(v, v);
+          option.disabled = (v - p.stats[i]) * s.cost > left;   // 點數不夠
+          sel.add(option);
+        }
+        sel.value = p.stats[i];
+        sel.disabled = locked();
+        sel.onchange = () => { p.stats[i] = +sel.value; buildStats(); persist(); };
+        return sel;
+      });
+      return row('td', [`${n + 1} 號`, ...selects, String(left)]);
+    }));
+  }
+
   function buildSquad() {
     buildControl();
+    buildStats();
     $('squad').replaceChildren(...data.tactics.players.map((p, i) => {
       const sel = document.createElement('select');
       // 1 號固定是門將
@@ -237,7 +268,7 @@
     $('duration').disabled = lock || (on && !online.link.host);
     $('control').disabled = lock;
     $('preset').disabled = $('openCode').disabled = lock;
-    document.querySelectorAll('#policies select, #squad select').forEach(e => { e.disabled = lock; });
+    document.querySelectorAll('#policies select, #squad select, #stats select').forEach(e => { e.disabled = lock; });
     $('start').disabled = on && (!online.connected || lock);
     $('start').textContent = !on ? '開場！' : lock ? '已準備，等待對手…' : '準備好了！';
     $('setupHint').textContent = !on ? '在球場上拖曳藍色球員改變站位（紅隊是本場對手的陣型）。門將固定是 1 號。'

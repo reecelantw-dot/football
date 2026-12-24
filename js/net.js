@@ -4,7 +4,7 @@
   const Brain = typeof module !== 'undefined' ? require('./brain.js') : root.Brain;
   const Sim = typeof module !== 'undefined' ? require('./sim.js') : root.Sim;
 
-  const VERSION = 3;            // 模擬邏輯有變動就要加一
+  const VERSION = 4;            // 模擬邏輯有變動就要加一
   const MAX_MESSAGE = 40000;
   const MAX_NODES = 400, MAX_DEPTH = 24;
   const DURATIONS = [60, 120, 240];
@@ -72,7 +72,10 @@
             program = {};
             for (const k of ['holding', 'mate', 'other']) program[k] = cleanNodes(p.program[k], budget, 0);
           }
-          return { role: p.role, u: real(p.u, .02, .75), v: real(p.v, .04, .96), program };
+          const stats = list(p.stats).map(v => int(v, 1, Sim.STAT_MAX));
+          if (stats.length !== Sim.STATS.length) fail('球員能力錯誤');
+          if (Sim.statCost(stats) > Sim.STAT_BUDGET) fail('球員能力點數超過上限');
+          return { role: p.role, u: real(p.u, .02, .75), v: real(p.v, .04, .96), stats, program };
         }),
       },
     };
@@ -83,7 +86,8 @@
     const raw = {
       version: VERSION, duration, control: control === undefined ? null : control,
       tactics: Object.assign({}, tactics, {
-        players: tactics.players.map(p => ({ role: p.role, u: p.u, v: p.v, program: Brain.compile(p.code) })),
+        players: tactics.players.map(p => ({ role: p.role, u: p.u, v: p.v, stats: p.stats || [3, 3, 3, 3],
+          program: Brain.compile(p.code) })),
       }),
     };
     const clean = sanitize(JSON.parse(JSON.stringify(raw)));

@@ -40,3 +40,9 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 #stick { position: relative; width: 130px; height: 130px; border-radius: 50%; background: #192a42; border: 2px solid #3b5277; touch-action: none; }
 #stick i { position: absolute; left: 38px; top: 38px; width: 50px; height: 50px; border-radius: 50%; background: #2f7bf6; pointer-events: none; }
 #pad button { width: 96px; height: 96px; border-radius: 50%; margin: 0 4px; touch-action: none; }
+#statCard { margin-top: 10px; }
+.note { margin: 0 0 8px; color: #9fb0c8; font-size: .85rem; }
+#stats { width: 100%; border-collapse: collapse; text-align: center; font-size: .92rem; }
+#stats th, #stats td { padding: 3px 2px; }
+#stats select { padding: 4px 2px; }
+#stats td:last-child { color: #ffd866; font-variant-numeric: tabular-nums; }

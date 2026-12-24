@@ -44,7 +44,20 @@
     spread: .0009,             // 遠射偏移量
     force: .6,                 // 射門路線被擋時，距離小於射程的這個比例仍照射
     windup: .65,               // 控球多久後才能射門（秒）
+    stat: [.022, .05, .2, .2],   // 每一點能力差距的影響：速度、力量、技術、防守
   };
+
+  // 球員能力：每項 1-5，花費總和有上限；3 是標準值。速度最好用，所以每級要 2 點
+  const STATS = [
+    { name: '速度', cost: 2, tip: '跑得快' },
+    { name: '力量', cost: 1, tip: '射門與解圍更有力，比較不容易被搶走球' },
+    { name: '技術', cost: 1, tip: '傳球和射門更準' },
+    { name: '防守', cost: 1, tip: '抄截成功率高；門將則是撲救能力' },
+  ];
+  const STAT_BASE = 3, STAT_MAX = 5, STAT_BUDGET = 15;
+  const statCost = stats => stats.reduce((sum, v, i) => sum + v * STATS[i].cost, 0);
+  // 能力倍率：3 分是 1，每多一分加 TUNE.stat[i]
+  const boost = (p, i) => 1 + (p.stats[i] - STAT_BASE) * TUNE.stat[i];
 
   function makeTactics(key, extra) {
     return Object.assign({
@@ -132,7 +145,8 @@
           this.players.push({ team, num: i + 1, role: s.role, su: s.u, sv: s.v,
             x: 0, y: 0, vx: 0, vy: 0, fx: team ? -1 : 1, fy: 0,
             cool: 0, stun: 0, think: 0, hold: 0, aim: null,
-            program: s.program || null, order: null, label: '' });
+            program: s.program || null, order: null, label: '',
+            stats: (s.stats || [3, 3, 3, 3]).slice() });
         });
       }
       this.ball = { x: W / 2, y: H / 2, vx: 0, vy: 0, owner: null };
@@ -249,7 +263,7 @@
                  !(b.owner.role === 'GK' && this.inOwnBox(b.owner))) {
         // 出腳搶斷：成功率比被動抄截高，失敗要等一下
         p.cool = .6;
-        if (this.rand() < .55) {
+        if (this.rand() < .55 * boost(p, 3) * (2 - boost(b.owner, 1))) {
           const o = b.owner;
           this.stats[p.team].tackles++;
           o.stun = .45; o.cool = .7; o.hold = 0;
@@ -316,7 +330,7 @@
       }
 
       const dx = target.x - p.x, dy = target.y - p.y, d = hypot(dx, dy);
-      const want = d > 2 ? Math.min(speed * (this.active[p.team] === p ? 1 : sk.speed), d * 5) : 0;
+      const want = d > 2 ? Math.min(speed * boost(p, 0) * (this.active[p.team] === p ? 1 : sk.speed), d * 5) : 0;
       const k = Math.min(1, DT * 9);
       p.vx += ((d ? dx / d * want : 0) - p.vx) * k;
       p.vy += ((d ? dy / d * want : 0) - p.vy) * k;
@@ -473,7 +487,7 @@
     shoot(p, aim) {
       const b = this.ball, goal = toWorld(p.team, 1, .5);
       // 離球門超過 18 公尺後，距離越遠偏得越多
-      this.kick(p, aim || this.shotAim(p), 640, Math.max(0, dist(p, goal) - 180) * TUNE.spread);
+      this.kick(p, aim || this.shotAim(p), 640 * boost(p, 1), Math.max(0, dist(p, goal) - 180) * TUNE.spread);
       this.stats[p.team].shots++;
       const y = b.y + b.vy * ((goal.x - b.x) / (b.vx || 1));
       if (Math.abs(y - H / 2) < GOAL / 2) this.stats[p.team].onTarget++;
@@ -534,7 +548,7 @@
     }
 
     clearBall(p) {
-      this.kick(p, toWorld(p.team, .8, this.rand() < .5 ? .15 : .85), 620);
+      this.kick(p, toWorld(p.team, .8, this.rand() < .5 ? .15 : .85), 620 * boost(p, 1));
     }
 
     // 執行持球行動；做不到時回傳 false，讓程式繼續看下一塊積木
@@ -613,7 +627,7 @@
 
     kick(p, target, power, spread) {
       const b = this.ball;
-      const a = atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * (this.skill[p.team].error + (spread || 0));
+      const a = atan2(target.y - p.y, target.x - p.x) + (this.rand() - .5) * 2 * (this.skill[p.team].error + (spread || 0)) * Math.max(.2, 2 - boost(p, 2));
       b.owner = null;
       b.x = p.x + cos(a) * (PR + BR);
       b.y = p.y + sin(a) * (PR + BR);
@@ -671,7 +685,7 @@
           if (dist(p, b) > PR + BR + 6 && !(o.hold > 1.5 && dist(p, o) < PR * 2 + 4)) continue;
           const own = this.tactics[p.team];
           const bonus = uOf(p.team, b.x) < .5 ? TUNE.pressTackle[own.press] * TUNE.mentTackle[own.mentality] : 1;
-          if (this.rand() < TUNE.tackle * this.skill[p.team].tackle * bonus * DT) {
+          if (this.rand() < TUNE.tackle * this.skill[p.team].tackle * bonus * boost(p, 3) * (2 - boost(o, 1)) * DT) {
             this.stats[p.team].tackles++;
             o.stun = .45; o.cool = .7; o.hold = 0;
             this.take(p);
@@ -688,14 +702,14 @@
       const speed = hypot(b.vx, b.vy);
       const near = this.players.filter(p => p.cool <= 0 && p.stun <= 0)
         .map(p => ({ p, d: dist(p, b), keeper: p.role === 'GK' && this.inOwnBox(p) }))
-        .filter(o => o.d < PR + BR + (o.keeper ? 11 : 1))
+        .filter(o => o.d < PR + BR + (o.keeper ? 11 + (o.p.stats[3] - STAT_BASE) * 2 : 1))
         .sort((a, c) => a.d - c.d)[0];
       if (near) {
         const p = near.p;
         const isShot = this.shot && this.shot.team !== p.team;
         if (near.keeper && isShot) {
           this.stats[p.team].saves++;
-          const hold = clamp((TUNE.keep - speed / 900) * this.skill[p.team].save, .15, .95);
+          const hold = clamp((TUNE.keep - speed / 900) * this.skill[p.team].save * boost(p, 3), .15, .95);
           if (this.rand() < hold) {
             this.log(this.name(p) + ' 沒收了射門', 'save');
             this.take(p);
@@ -764,7 +778,7 @@
     runToEnd() { while (!this.over) this.step(); }
   }
 
-  const api = { math: { sin, cos, atan2 }, TEAM, TUNE, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
+  const api = { math: { sin, cos, atan2 }, TEAM, TUNE, STATS, STAT_MAX, STAT_BUDGET, statCost, Match, PRESETS, ROLES, LEVELS, makeTactics, aiTactics, mulberry32, W, H, GOAL, PR, BR, BOX_D, BOX_H, DT };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Sim = api;
 })(typeof window !== 'undefined' ? window : globalThis);

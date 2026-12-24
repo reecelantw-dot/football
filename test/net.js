@@ -36,10 +36,12 @@ async function exchange(a, b) {
     assert(Math.abs(S.math.atan2(y, x) - Math.atan2(y, x)) < 1e-8);
   }
 
+  const builds = [[5, 1, 2, 2], [1, 5, 4, 4], [3, 3, 5, 1], [3, 3, 1, 5]];
   const keys = Object.keys(B.TEMPLATES), presets = Object.keys(S.PRESETS);
   for (let i = 0; i < 6; i++) {
     const a = N.makePayload(tactics(presets[i % 4], keys[i % keys.length]), 60, null);
     const b = N.makePayload(tactics(presets[(i + 1) % 4], keys[(i + 2) % keys.length]), 240);
+    b.tactics.players.forEach((p, n) => { p.stats = builds[(i + n) % 4].slice(); });
     const { started, errors } = await exchange(a, b);
     assert.deepStrictEqual(errors, []);
     assert.deepStrictEqual(started[0], started[1]);
@@ -84,6 +86,9 @@ async function exchange(a, b) {
   const good = () => N.makePayload(tactics('diamond', 'striker'), 120);
   const bad = [
     d => { d.control = 7; },
+    d => { d.tactics.players[2].stats = [5, 5, 5, 5]; },
+    d => { d.tactics.players[2].stats = [3, 3, 9, 1]; },
+    d => { delete d.tactics.players[2].stats; },
     d => { d.control = 'x'; },
     d => { d.tactics.players[1].u = 5; },
     d => { d.tactics.players[1].role = 'constructor'; },

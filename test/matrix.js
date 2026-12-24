@@ -15,6 +15,7 @@ function build(spec) {
     (spec.who || [1, 2, 3, 4]).forEach(i => { t.players[i].program = program; });
   }
   if (spec.program) (spec.who || [4]).forEach(i => { t.players[i].program = spec.program; });
+  if (spec.stats) (spec.who || [1, 2, 3, 4]).forEach(i => { t.players[i].stats = spec.stats.slice(); });
   return t;
 }
 
@@ -84,6 +85,13 @@ if (!isMainThread) {
     }
     const spam = { holding: [['act', 'shoot']], mate: [], other: [['act', 'chase']] };
     console.log('亂射前鋒  ', show(await play({ program: spam }, {}, n)));
+    console.log('— 能力配點（場上四人同一種，對上全部 3 分）—  順序：速度 力量 技術 防守');
+    for (const stats of [[5, 1, 2, 2], [5, 2, 1, 2], [5, 2, 2, 1], [4, 1, 3, 3], [4, 3, 1, 3], [4, 3, 3, 1], [1, 5, 4, 4],
+      [1, 4, 5, 4], [1, 4, 4, 5], [2, 5, 3, 3], [2, 3, 5, 3], [2, 3, 3, 5], [3, 5, 1, 3], [3, 3, 5, 1], [3, 1, 3, 5]]) {
+      if (S.statCost(stats) > S.STAT_BUDGET) throw new Error('超出點數 ' + stats);
+      console.log(stats.join(' '), show(await play({ stats }, {}, n)));
+    }
+    console.log('門將防守5 ', show(await play({ stats: [1, 3, 3, 5], who: [0] }, {}, n)));
     stop();
   })();
 }
